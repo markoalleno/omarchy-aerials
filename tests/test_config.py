@@ -24,4 +24,7 @@ class ConfigTests(unittest.TestCase):
             self.assertFalse(loaded["auto_pause"])
             config.save({"cycle_minutes": 5})
             self.assertEqual(config.load()["cycle_minutes"], 5)
+            config.save({"wanted": ["hawaii", "iceland"]})
+            self.assertEqual(config.load()["wanted"], ["hawaii", "iceland"])
+            self.assertIn("wanted = ['hawaii', 'iceland']", file.read_text())
 

@@ -37,6 +37,7 @@ def run() -> None:
     _item(menu, "Pause", control.pause)
     _item(menu, "Start", control.guarded(control.start))
     _item(menu, "Select…", control.guarded(control.select_aerial))
+    _item(menu, "Settings…", control.guarded(control.open_settings))
     _item(menu, "Change frequency…", control.guarded(control.set_frequency))
     _item(menu, "Save favorite", control.guarded(control.save_favorite))
     _item(menu, "Play favorite…", control.guarded(control.play_favorite))
@@ -55,6 +56,9 @@ def run() -> None:
     indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.ACTIVE)
     indicator.set_title("Omarchy Aerials")
     indicator.set_menu(menu)
+    # Omarchy left-clicks call SNI Activate. Ayatana only handles that if a
+    # handler is connected; otherwise the click is a no-op.
+    indicator.connect("activate", lambda *_args: control.guarded(control.run_menu)())
     Gtk.main()
 
 

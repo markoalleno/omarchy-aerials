@@ -64,6 +64,21 @@ class ControlTests(unittest.TestCase):
             control.save_favorite()
             self.assertEqual(control.favorites(), set())
 
+    def test_install_and_uninstall_desktop_extras(self):
+        home = Path(self.folder.name) / "home"
+        home.mkdir()
+        with patch.dict(os.environ, {"HOME": str(home)}):
+            (home / ".config/hypr").mkdir(parents=True)
+            (home / ".config/hypr/bindings.lua").write_text("-- existing\n")
+            control.install_keybind()
+            control.install_menu_entry()
+            self.assertIn("omarchy-aerials menu", (home / ".config/hypr/bindings.lua").read_text())
+            self.assertIn('"aerials"', (home / ".config/omarchy/extensions/omarchy-menu.jsonc").read_text())
+            control.remove_keybind()
+            control.remove_menu_entry()
+            self.assertNotIn("omarchy-aerials", (home / ".config/hypr/bindings.lua").read_text())
+            self.assertNotIn('"aerials"', (home / ".config/omarchy/extensions/omarchy-menu.jsonc").read_text())
+
 
 if __name__ == "__main__":
     unittest.main()

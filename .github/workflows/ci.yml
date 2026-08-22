@@ -17,5 +17,6 @@ jobs:
           python-version: "3.11"
       - run: python -m compileall -q omarchy_aerials
       - run: python -m unittest discover -s tests -v
+      - run: python -c "import json,pathlib; m=json.loads(pathlib.Path('manifest.json').read_text()); assert m['schemaVersion']==1 and m['id']=='io.github.markoalleno.aerials' and m['entryPoints']['barWidget']=='BarWidget.qml'"
       - run: python -m pip install --no-deps .
       - run: omarchy-aerials --help

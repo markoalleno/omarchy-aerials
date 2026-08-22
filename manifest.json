@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.markoalleno.aerials",
+  "name": "Omarchy Aerials",
+  "version": "0.4.0",
+  "author": "Mark Allen",
+  "license": "MIT",
+  "description": "Apple TV-style 4K aerials as live Hyprland wallpaper, with a bar control and settings panel.",
+  "kinds": ["bar-widget", "service"],
+  "keepLoaded": true,
+  "entryPoints": {
+    "barWidget": "BarWidget.qml",
+    "service": "Service.qml"
+  },
+  "barWidget": {
+    "displayName": "Aerials",
+    "description": "Live aerial wallpaper controls",
+    "category": "Appearance",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

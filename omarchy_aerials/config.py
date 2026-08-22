@@ -15,6 +15,7 @@ DEFAULTS = {
     "hardware_decode": "auto-safe",
     "source": "apple-tvos26",
     "location": "",
+    "wanted": [],
 }
 
 
@@ -40,13 +41,17 @@ def load() -> dict:
                 value = raw_value.lower() == "true"
             else:
                 value = ast.literal_eval(raw_value)
+            if key == "wanted":
+                if isinstance(value, str):
+                    value = [value] if value else []
+                value = [str(item) for item in value]
             cfg[key] = value
     return cfg
 
 
 def dump(cfg: dict) -> str:
     rows = [
-        "# Omarchy Aerials — 0 means unlimited.",
+        "# Omarchy Aerials — 0 means unlimited. wanted is the named films to cache.",
         *[f"{key} = {str(value).lower() if isinstance(value, bool) else repr(value)}" for key, value in cfg.items()],
         "",
     ]

@@ -1,6 +1,6 @@
 import unittest
 
-from omarchy_aerials.catalog import choose_url, downloadable
+from omarchy_aerials.catalog import choose_url, downloadable, films, plan_sync, select
 
 
 class CatalogTests(unittest.TestCase):
@@ -12,15 +12,61 @@ class CatalogTests(unittest.TestCase):
         }
         self.assertEqual(choose_url(asset, "4k-sdr"), "normal.mov")
 
-
     def test_hdr_preference_and_fallback(self):
         self.assertEqual(choose_url({"url-4K-HDR": "hdr.mov", "url-4K-SDR": "sdr.mov"}, "4k-hdr"), "hdr.mov")
         self.assertEqual(choose_url({"url-1080-SDR": "hd.mov"}, "4k-sdr"), "hd.mov")
 
-
     def test_downloadable_normalizes_assets(self):
         result = downloadable([{"id": "one", "accessibilityLabel": "Earth", "url-4K-SDR": "one.mov"}], "4k-sdr")
-        self.assertEqual(result, [{"id": "one", "name": "Earth", "url": "one.mov"}])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["id"], "one")
+        self.assertEqual(result[0]["name"], "Earth")
+        self.assertEqual(result[0]["url"], "one.mov")
+
+    def test_films_disambiguates_duplicate_names(self):
+        assets = [
+            {"id": "a", "accessibilityLabel": "Hawaii", "shotID": "H007_C003", "url-4K-SDR": "a.mov", "categories": ["A33A55D9-EDEA-4596-A850-6C10B54FBBB5"]},
+            {"id": "b", "accessibilityLabel": "Hawaii", "shotID": "H004_C009", "url-4K-SDR": "b.mov", "categories": ["A33A55D9-EDEA-4596-A850-6C10B54FBBB5"]},
+            {"id": "c", "accessibilityLabel": "Korea and Japan Night", "shotID": "GMT026", "url-4K-SDR": "c.mov", "categories": ["55B7C95D-CEAF-4FD8-ADEF-F5BC657D8F6D"]},
+        ]
+        result = films(assets, "4k-sdr")
+        labels = {item["id"]: item["label"] for item in result}
+        self.assertEqual(labels["a"], "Hawaii  ·  H007_C003")
+        self.assertEqual(labels["c"], "Korea and Japan Night")
+        self.assertEqual({item["id"]: item["category"] for item in result}["c"], "Space")
+
+    def test_select_prefers_exact_name(self):
+        items = films([
+            {"id": "beach", "accessibilityLabel": "China Beach, Curry County, Oregon", "shotID": "B1", "url-4K-SDR": "beach.mov"},
+            {"id": "china-1", "accessibilityLabel": "China", "shotID": "C1", "url-4K-SDR": "c1.mov"},
+            {"id": "china-2", "accessibilityLabel": "China", "shotID": "C2", "url-4K-SDR": "c2.mov"},
+        ], "4k-sdr")
+        self.assertEqual([item["id"] for item in select(items, names=["China"])], ["china-1", "china-2"])
+        self.assertEqual([item["id"] for item in select(items, names=["japan"])], [])
+        self.assertEqual([item["id"] for item in select(items, names=["China Beach"])], ["beach"])
+
+    def test_plan_sync_named_wanted_and_none(self):
+        items = films([
+            {"id": "hawaii", "accessibilityLabel": "Hawaii", "shotID": "H1", "url-4K-SDR": "h.mov"},
+            {"id": "iceland", "accessibilityLabel": "Iceland", "shotID": "I1", "url-4K-SDR": "i.mov"},
+        ], "4k-sdr")
+        pending, extra, mode = plan_sync(items, set(), [], names=["Hawaii"])
+        self.assertEqual(mode, "named")
+        self.assertEqual(extra, ["hawaii"])
+        self.assertEqual([item["id"] for item in pending], ["hawaii"])
+
+        pending, extra, mode = plan_sync(items, {"hawaii"}, ["hawaii", "iceland"])
+        self.assertEqual(mode, "wanted")
+        self.assertEqual(extra, [])
+        self.assertEqual([item["id"] for item in pending], ["iceland"])
+
+        pending, extra, mode = plan_sync(items, set(), [])
+        self.assertEqual(mode, "none")
+        self.assertEqual(pending, [])
+
+        pending, extra, mode = plan_sync(items, set(), [], count=1)
+        self.assertEqual(mode, "count")
+        self.assertEqual(len(pending), 1)
 
 
 if __name__ == "__main__":

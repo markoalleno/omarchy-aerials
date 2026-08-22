@@ -198,12 +198,19 @@ def play_favorite() -> None:
     select_aerial(favorites_only=True)
 
 
+def open_settings() -> None:
+    from . import settings
+
+    settings.show()
+
+
 MENU_ACTIONS = (
     ("Next", next_aerial),
     ("Previous", previous_aerial),
     ("Pause", pause),
     ("Start", start),
     ("Select", select_aerial),
+    ("Settings", open_settings),
     ("Change frequency", set_frequency),
     ("Save favorite", save_favorite),
     ("Play favorite", play_favorite),
@@ -229,34 +236,62 @@ def run_menu() -> None:
             return
 
 
+KEYBIND_MARKER = "omarchy-aerials:keybind"
+MENU_START = "omarchy-aerials:menu-start"
+MENU_END = "omarchy-aerials:menu-end"
+
+
 def install_keybind() -> None:
     path = Path.home() / ".config/hypr/bindings.lua"
     path.parent.mkdir(parents=True, exist_ok=True)
-    marker = "omarchy-aerials:keybind"
     block = (
-        f"\n-- {marker}\n"
+        f"\n-- {KEYBIND_MARKER}\n"
         f'o.bind("{KEYBIND}", "Aerials", "omarchy-aerials menu")\n'
+        f"-- {KEYBIND_MARKER}:end\n"
     )
     text = path.read_text() if path.exists() else ""
-    if marker in text or "omarchy-aerials menu" in text:
+    if KEYBIND_MARKER in text or "omarchy-aerials menu" in text:
         return
     path.write_text(text.rstrip() + block)
+
+
+def remove_keybind() -> None:
+    path = Path.home() / ".config/hypr/bindings.lua"
+    if not path.exists():
+        return
+    lines = path.read_text().splitlines(keepends=True)
+    kept: list[str] = []
+    skipping = False
+    for line in lines:
+        if KEYBIND_MARKER in line and ":end" not in line:
+            skipping = True
+            continue
+        if skipping:
+            if KEYBIND_MARKER in line and ":end" in line:
+                skipping = False
+            continue
+        if "omarchy-aerials menu" in line:
+            continue
+        kept.append(line)
+    path.write_text("".join(kept).rstrip() + ("\n" if kept else ""))
 
 
 def install_menu_entry() -> None:
     path = Path.home() / ".config/omarchy/extensions/omarchy-menu.jsonc"
     path.parent.mkdir(parents=True, exist_ok=True)
     snippet = (
+        f"  // {MENU_START}\n"
         '  "aerials": {\n'
         '    "icon": "󰔎",\n'
         '    "label": "Aerials",\n'
         '    "action": "omarchy-aerials menu",\n'
         '    "aliases": ["aerials", "wallpaper"],\n'
         '    "description": "Apple TV aerial wallpapers"\n'
-        "  }"
+        "  },\n"
+        f"  // {MENU_END}"
     )
     text = path.read_text() if path.exists() else "{\n}\n"
-    if '"aerials"' in text:
+    if MENU_START in text or '"aerials"' in text:
         return
     closing = text.rfind("}")
     if closing == -1:
@@ -270,6 +305,78 @@ def install_menu_entry() -> None:
     elif not stripped.endswith("{"):
         before = before + ","
     path.write_text(before + "\n" + snippet + "\n}\n")
+
+
+def remove_menu_entry() -> None:
+    path = Path.home() / ".config/omarchy/extensions/omarchy-menu.jsonc"
+    if not path.exists():
+        return
+    text = path.read_text()
+    start = text.find(f"// {MENU_START}")
+    end = text.find(f"// {MENU_END}")
+    if start != -1 and end != -1 and end > start:
+        after = text[end + len(f"// {MENU_END}") :]
+        text = text[:start].rstrip() + after
+        path.write_text(text if text.endswith("\n") else text + "\n")
+        return
+    # Fallback for older installs that wrote the object without markers.
+    lines = text.splitlines(keepends=True)
+    kept: list[str] = []
+    skipping = False
+    depth = 0
+    for line in lines:
+        if not skipping and '"aerials"' in line and "{" in line:
+            skipping = True
+            depth = line.count("{") - line.count("}")
+            continue
+        if skipping:
+            depth += line.count("{") - line.count("}")
+            if depth <= 0:
+                skipping = False
+            continue
+        kept.append(line)
+    path.write_text("".join(kept))
+
+
+def player_status() -> list[dict]:
+    pidfile = config.paths()["state"] / "players.json"
+    if not pidfile.exists():
+        return []
+    records = json.loads(pidfile.read_text()).get("players", [])
+    result = []
+    for item in records:
+        video = Path(item.get("video", ""))
+        result.append({
+            "id": video.stem,
+            "label": label_for(video) if video.stem else "",
+            "paused": bool(item.get("paused")),
+            "monitor": item.get("monitor", ""),
+        })
+    return result
+
+
+def uninstall(purge_cache: bool = False) -> None:
+    player.stop(config.paths()["state"])
+    pidfile = tray_pidfile()
+    if pidfile.exists():
+        try:
+            os.kill(int(pidfile.read_text().strip()), signal.SIGTERM)
+        except (ValueError, OSError, ProcessLookupError):
+            pass
+        pidfile.unlink(missing_ok=True)
+    remove_keybind()
+    remove_menu_entry()
+    user_dir = Path.home() / ".config/systemd/user"
+    service = user_dir / "omarchy-aerials.service"
+    if shutil.which("systemctl") and service.exists():
+        subprocess.run(["systemctl", "--user", "disable", "--now", service.name], check=False)
+        subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
+    service.unlink(missing_ok=True)
+    wrapper = Path.home() / ".local/bin/omarchy-aerials"
+    if wrapper.exists() and "omarchy_aerials" in wrapper.read_text(errors="ignore"):
+        wrapper.unlink()
+    if purge_cache:
+        shutil.rmtree(config.paths()["cache"], ignore_errors=True)
 
 
 def tray_pidfile() -> Path:
