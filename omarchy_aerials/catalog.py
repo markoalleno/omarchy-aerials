@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import random
+import ssl
 import tarfile
 import urllib.request
 from pathlib import Path
@@ -14,10 +15,22 @@ SOURCES = {
 }
 
 
+def ssl_context() -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    root = Path(__file__).with_name("certs") / "apple-root-ca.pem"
+    if root.exists():
+        ctx.load_verify_locations(str(root))
+    return ctx
+
+
+def open_url(request: urllib.request.Request, timeout: int = 60):
+    return urllib.request.urlopen(request, timeout=timeout, context=ssl_context())
+
+
 def refresh(cache: Path, source: str) -> list[dict]:
     url = SOURCES.get(source, source)
     request = urllib.request.Request(url, headers={"User-Agent": "omarchy-aerials/0.1"})
-    with urllib.request.urlopen(request, timeout=60) as response:
+    with open_url(request, timeout=60) as response:
         payload = response.read()
     with tarfile.open(fileobj=io.BytesIO(payload)) as archive:
         member = next(m for m in archive.getmembers() if m.name.lstrip("./") == "entries.json")

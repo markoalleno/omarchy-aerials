@@ -22,4 +22,6 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(loaded["cache_count"], 0)
             self.assertEqual(loaded["quality"], "4k-hdr")
             self.assertFalse(loaded["auto_pause"])
+            config.save({"cycle_minutes": 5})
+            self.assertEqual(config.load()["cycle_minutes"], 5)
 

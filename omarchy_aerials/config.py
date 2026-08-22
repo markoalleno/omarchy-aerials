@@ -44,16 +44,28 @@ def load() -> dict:
     return cfg
 
 
+def dump(cfg: dict) -> str:
+    rows = [
+        "# Omarchy Aerials — 0 means unlimited.",
+        *[f"{key} = {str(value).lower() if isinstance(value, bool) else repr(value)}" for key, value in cfg.items()],
+        "",
+    ]
+    return "\n".join(rows)
+
+
 def ensure() -> Path:
     p = paths()
     for directory in p.values():
         directory.mkdir(parents=True, exist_ok=True)
     file = p["config"] / "config.toml"
     if not file.exists():
-        rows = [
-            "# Omarchy Aerials — 0 means unlimited.",
-            *[f'{key} = {str(value).lower() if isinstance(value, bool) else repr(value)}' for key, value in DEFAULTS.items()],
-            "",
-        ]
-        file.write_text("\n".join(rows))
+        file.write_text(dump(DEFAULTS))
+    return file
+
+
+def save(updates: dict) -> Path:
+    cfg = load()
+    cfg.update(updates)
+    file = ensure()
+    file.write_text(dump(cfg))
     return file

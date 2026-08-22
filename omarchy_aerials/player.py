@@ -30,7 +30,7 @@ def stop(state: Path) -> None:
     pidfile.unlink(missing_ok=True)
 
 
-def play(videos: list[Path], state: Path, hwdec: str, per_monitor: bool) -> None:
+def play(videos: list[Path], state: Path, hwdec: str, per_monitor: bool) -> list[dict]:
     if not videos:
         raise RuntimeError("No cached aerials. Run `omarchy-aerials sync` first.")
     stop(state)
@@ -43,6 +43,19 @@ def play(videos: list[Path], state: Path, hwdec: str, per_monitor: bool) -> None
         records.append({"pid": process.pid, "monitor": screen, "video": str(video), "paused": False})
     state.mkdir(parents=True, exist_ok=True)
     (state / "players.json").write_text(json.dumps({"players": records}))
+    return records
+
+
+def set_paused(state: Path, paused: bool) -> None:
+    action = signal.SIGSTOP if paused else signal.SIGCONT
+    signal_players(state, action)
+    pidfile = state / "players.json"
+    if not pidfile.exists():
+        return
+    saved = json.loads(pidfile.read_text())
+    for record in saved.get("players", []):
+        record["paused"] = paused
+    pidfile.write_text(json.dumps(saved))
 
 
 def signal_players(state: Path, action: int) -> None:

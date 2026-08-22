@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omarchy-aerials"
-version = "0.1.0"
+version = "0.2.0"
 description = "Apple TV-style aerial wallpapers for Omarchy and Hyprland"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -22,3 +22,6 @@ omarchy-aerials = "omarchy_aerials.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["omarchy_aerials*"]
+
+[tool.setuptools.package-data]
+omarchy_aerials = ["certs/*.pem", "icons/*"]
