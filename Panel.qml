@@ -24,7 +24,7 @@ Panel {
   function currentLabel() {
     var players = status.players || []
     if (players.length && players[0] && players[0].label)
-      return String(players[0].label)
+      return Aerials.displayText(players[0].label, "Aerial")
     if (status.cached)
       return status.cached + " cached"
     return "No aerials cached"
@@ -107,6 +107,7 @@ Panel {
         Text {
           width: parent.width
           text: root.currentName
+          textFormat: Text.PlainText
           color: root.contentForeground
           font.family: root.contentFontFamily
           font.pixelSize: Style.font.subtitle
@@ -119,6 +120,7 @@ Panel {
           text: root.status.cached
             ? root.status.cached + " films · every " + root.status.cycle_minutes + " min"
             : "Open settings and download named films."
+          textFormat: Text.PlainText
           color: root.contentForeground
           font.family: root.contentFontFamily
           font.pixelSize: Style.font.body

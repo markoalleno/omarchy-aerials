@@ -23,9 +23,9 @@ def videos() -> list[Path]:
 def names() -> dict[str, str]:
     result: dict[str, str] = {}
     for item in catalog.load(config.paths()["cache"]):
-        ident = str(item.get("id") or item.get("shotID") or "")
+        ident = catalog.safe_id(item.get("id") or item.get("shotID"))
         if ident:
-            result[ident] = str(item.get("accessibilityLabel") or item.get("localizedNameKey") or ident)
+            result[ident] = catalog.display_text(item.get("accessibilityLabel") or item.get("localizedNameKey") or ident, ident)
     return result
 
 
@@ -347,8 +347,8 @@ def player_status() -> list[dict]:
     for item in records:
         video = Path(item.get("video", ""))
         result.append({
-            "id": video.stem,
-            "label": label_for(video) if video.stem else "",
+            "id": catalog.safe_id(video.stem) or "",
+            "label": catalog.display_text(label_for(video) if video.stem else "", video.stem),
             "paused": bool(item.get("paused")),
             "monitor": item.get("monitor", ""),
         })

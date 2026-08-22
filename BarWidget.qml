@@ -58,7 +58,7 @@ BarWidget {
     anchors.fill: parent
     bar: root.bar
     text: "󰔎"
-    tooltipText: root.statusLabel
+    tooltipText: Aerials.displayText(root.statusLabel, "Aerials")
     onPressed: function(buttonCode) {
       if (buttonCode === Qt.MiddleButton)
         Quickshell.execDetached(Aerials.command(root.pluginDir, ["next"]))

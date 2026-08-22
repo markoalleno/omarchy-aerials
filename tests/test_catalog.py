@@ -68,6 +68,40 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(mode, "count")
         self.assertEqual(len(pending), 1)
 
+    def test_safe_id_and_contained_paths(self):
+        from omarchy_aerials.catalog import contained_file, display_text, films, media_suffix, safe_id
+        import tempfile
+        from pathlib import Path
+
+        self.assertEqual(safe_id("009BA758-7060-4479-8EE8-FB9B40C8FB97"), "009BA758-7060-4479-8EE8-FB9B40C8FB97")
+        self.assertIsNone(safe_id("../etc/passwd"))
+        self.assertIsNone(safe_id("foo/bar"))
+        self.assertIsNone(safe_id("foo\\bar"))
+        self.assertIsNone(safe_id(""))
+        self.assertEqual(display_text("<b>Hawaii</b>\nNight"), "bHawaii/b Night")
+        self.assertEqual(media_suffix("https://sylvan.apple.com/x/y.MOV"), ".mov")
+        self.assertEqual(media_suffix("https://sylvan.apple.com/x/y.exe"), ".mov")
+        skipped = films([{"id": "../escape", "accessibilityLabel": "Bad", "url-4K-SDR": "https://sylvan.apple.com/a.mov"}], "4k-sdr")
+        self.assertEqual(skipped, [])
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder) / "videos"
+            target = contained_file(directory, "ok.mov")
+            self.assertTrue(str(target).startswith(str(directory.resolve())))
+            with self.assertRaises(RuntimeError):
+                contained_file(directory, "../escape.mov")
+
+    def test_check_url_rejects_private_and_non_apple_hosts(self):
+        from omarchy_aerials.catalog import check_url
+
+        with self.assertRaises(RuntimeError):
+            check_url("http://sylvan.apple.com/a.mov")
+        with self.assertRaises(RuntimeError):
+            check_url("https://127.0.0.1/a.mov")
+        with self.assertRaises(RuntimeError):
+            check_url("https://example.com/a.mov")
+        with self.assertRaises(RuntimeError):
+            check_url("https://user:pass@sylvan.apple.com/a.mov")
+
 
 if __name__ == "__main__":
     unittest.main()

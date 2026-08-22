@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import io
+import ipaddress
 import json
 import random
+import re
 import shutil
+import socket
 import ssl
 import tarfile
 import urllib.request
@@ -27,6 +30,12 @@ CATEGORIES = {
     "8BE8B524-6EAE-43F5-A3E8-01DCFA1BCD4B": "Underwater",
 }
 
+SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+ALLOWED_SUFFIXES = {".mov", ".mp4", ".m4v"}
+MAX_CATALOG_BYTES = 32 * 1024 * 1024
+MAX_VIDEO_BYTES = 4 * 1024 * 1024 * 1024
+MAX_LABEL = 200
+
 
 def ssl_context() -> ssl.SSLContext:
     ctx = ssl.create_default_context()
@@ -36,24 +45,155 @@ def ssl_context() -> ssl.SSLContext:
     return ctx
 
 
+def display_text(raw: object, fallback: str = "Aerial") -> str:
+    text = "".join(" " if ord(ch) < 32 else ch for ch in str(raw or ""))
+    text = text.replace("<", "").replace(">", "").replace("&", "")
+    text = " ".join(text.split())
+    return text[:MAX_LABEL] if text else fallback
+
+
+def safe_id(raw: object) -> str | None:
+    ident = str(raw or "").strip()
+    if not ident or ".." in ident or "/" in ident or "\\" in ident:
+        return None
+    if not SAFE_ID.match(ident):
+        return None
+    return ident
+
+
+def media_suffix(url: str) -> str:
+    suffix = Path(urlparse(url).path).suffix.lower()
+    return suffix if suffix in ALLOWED_SUFFIXES else ".mov"
+
+
+def contained_file(directory: Path, name: str) -> Path:
+    directory = directory.resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    target = (directory / name).resolve()
+    if not target.is_relative_to(directory):
+        raise RuntimeError("refusing to write outside the cache")
+    return target
+
+
+def _host_allowed(host: str) -> bool:
+    host = host.lower().rstrip(".")
+    if not host or host == "apple.com" or host.endswith(".apple.com"):
+        return bool(host)
+    return False
+
+
+def _address_public(host: str) -> bool:
+    try:
+        infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except socket.gaierror as error:
+        raise RuntimeError(f"could not resolve {host}") from error
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        ):
+            return False
+    return True
+
+
+def check_url(url: str) -> str:
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    if parsed.scheme != "https" or parsed.username or parsed.password:
+        raise RuntimeError("only https Apple catalog URLs are allowed")
+    if parsed.port not in (None, 443) or not _host_allowed(host):
+        raise RuntimeError(f"refusing non-Apple download host: {host or url}")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise RuntimeError("refusing raw IP download hosts")
+    if not _address_public(host):
+        raise RuntimeError(f"refusing private-network download host: {host}")
+    return url
+
+
+class _RestrictedRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=ssl_context()),
+        _RestrictedRedirects(),
+    )
+
+
 def open_url(request: urllib.request.Request, timeout: int = 60):
-    return urllib.request.urlopen(request, timeout=timeout, context=ssl_context())
+    check_url(request.full_url)
+    return _opener().open(request, timeout=timeout)
+
+
+def read_limited(response, max_bytes: int) -> bytes:
+    length = response.headers.get("Content-Length")
+    if length is not None:
+        try:
+            if int(length) > max_bytes:
+                raise RuntimeError("remote file is larger than the allowed limit")
+        except ValueError:
+            pass
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = response.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise RuntimeError("remote file exceeded the allowed limit")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def copy_limited(response, output, max_bytes: int) -> int:
+    length = response.headers.get("Content-Length")
+    if length is not None:
+        try:
+            if int(length) > max_bytes:
+                raise RuntimeError("remote file is larger than the allowed limit")
+        except ValueError:
+            pass
+    total = 0
+    while True:
+        chunk = response.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise RuntimeError("remote file exceeded the allowed limit")
+        output.write(chunk)
+    return total
 
 
 def refresh(cache: Path, source: str) -> list[dict]:
-    url = SOURCES.get(source, source)
-    request = urllib.request.Request(url, headers={"User-Agent": "omarchy-aerials/0.1"})
+    url = SOURCES.get(source) or ""
+    if not url:
+        raise RuntimeError("unknown Apple catalog source")
+    request = urllib.request.Request(url, headers={"User-Agent": "omarchy-aerials/0.4"})
     with open_url(request, timeout=60) as response:
-        payload = response.read()
+        payload = read_limited(response, MAX_CATALOG_BYTES)
     with tarfile.open(fileobj=io.BytesIO(payload)) as archive:
-        member = next(m for m in archive.getmembers() if m.name.lstrip("./") == "entries.json")
+        member = next(m for m in archive.getmembers() if Path(m.name).name == "entries.json" and not Path(m.name).is_absolute())
         handle = archive.extractfile(member)
         if handle is None:
             raise RuntimeError("Apple catalog did not contain entries.json")
         data = json.load(handle)
     assets = data.get("assets", data if isinstance(data, list) else [])
     cache.mkdir(parents=True, exist_ok=True)
-    (cache / "catalog.json").write_text(json.dumps(assets, separators=(",", ":")))
+    contained_file(cache, "catalog.json").write_text(json.dumps(assets, separators=(",", ":")))
     return assets
 
 
@@ -78,11 +218,11 @@ def choose_url(asset: dict, quality: str) -> str | None:
 
 
 def film_id(asset: dict) -> str:
-    return str(asset.get("id") or asset.get("shotID") or "")
+    return safe_id(asset.get("id") or asset.get("shotID")) or ""
 
 
 def film_name(asset: dict) -> str:
-    return str(asset.get("accessibilityLabel") or asset.get("localizedNameKey") or "Aerial")
+    return display_text(asset.get("accessibilityLabel") or asset.get("localizedNameKey") or "Aerial")
 
 
 def film_category(asset: dict) -> str:
@@ -107,7 +247,7 @@ def films(assets: list[dict], quality: str) -> list[dict]:
             "name": name,
             "url": url,
             "category": film_category(asset),
-            "shot": str(asset.get("shotID") or ident),
+            "shot": display_text(asset.get("shotID") or ident, ident),
             "order": int(asset.get("preferredOrder") or 0),
         })
     duplicates = {name for name, count in counts.items() if count > 1}
@@ -175,14 +315,20 @@ def plan_sync(
 
 
 def download(item: dict, destination: Path) -> Path:
-    suffix = Path(urlparse(item["url"]).path).suffix or ".mov"
-    target = destination / f'{item["id"]}{suffix}'
+    ident = safe_id(item.get("id"))
+    if not ident:
+        raise RuntimeError("catalog item has an unsafe id")
+    check_url(item["url"])
+    target = contained_file(destination, f"{ident}{media_suffix(item['url'])}")
     if target.exists():
         return target
-    partial = target.with_suffix(target.suffix + ".part")
-    request = urllib.request.Request(item["url"], headers={"User-Agent": "omarchy-aerials/0.1"})
-    with open_url(request, timeout=120) as source, partial.open("wb") as output:
-        shutil.copyfileobj(source, output, length=1024 * 1024)
-    partial.replace(target)
+    partial = contained_file(destination, target.name + ".part")
+    request = urllib.request.Request(item["url"], headers={"User-Agent": "omarchy-aerials/0.4"})
+    try:
+        with open_url(request, timeout=120) as source, partial.open("wb") as output:
+            copy_limited(source, output, MAX_VIDEO_BYTES)
+        partial.replace(target)
+    except Exception:
+        partial.unlink(missing_ok=True)
+        raise
     return target
-
