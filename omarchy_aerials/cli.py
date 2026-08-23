@@ -43,12 +43,14 @@ def cmd_sync(args: argparse.Namespace) -> None:
     if not pending:
         print(f"Cached {len(control.videos())} aerials in {directory} (nothing new to download)")
         return
+    cap = float(cfg["max_cache_gb"])
     for index, item in enumerate(pending, 1):
         print(f'[{index}/{len(pending)}] {item["label"]}', flush=True)
-        catalog.download(item, directory)
-        cap = float(cfg["max_cache_gb"])
-        if cap and sum(file.stat().st_size for file in directory.glob("*.mov")) >= cap * 1024**3:
-            print("Storage cap reached.")
+        try:
+            limit = catalog.cache_download_limit(directory, cap)
+            catalog.download(item, directory, max_bytes=limit)
+        except catalog.CacheLimitReached as error:
+            print(error)
             break
     print(f"Cached {len(control.videos())} aerials in {directory}")
 

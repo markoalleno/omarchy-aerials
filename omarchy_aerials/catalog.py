@@ -38,6 +38,10 @@ MAX_VIDEO_BYTES = 4 * 1024 * 1024 * 1024
 MAX_LABEL = 200
 
 
+class CacheLimitReached(RuntimeError):
+    pass
+
+
 def ssl_context() -> ssl.SSLContext:
     ctx = ssl.create_default_context()
     root = Path(__file__).with_name("certs") / "apple-root-ca.pem"
@@ -344,7 +348,20 @@ def plan_sync(
     return [], [], "none"
 
 
-def download(item: dict, destination: Path) -> Path:
+def cache_bytes(directory: Path) -> int:
+    return sum(file.stat().st_size for file in directory.glob("*.mov"))
+
+
+def cache_download_limit(directory: Path, max_cache_gb: float) -> int:
+    if max_cache_gb <= 0:
+        return MAX_VIDEO_BYTES
+    remaining = int(max_cache_gb * 1024**3) - cache_bytes(directory)
+    if remaining <= 0:
+        raise CacheLimitReached("Storage cap reached.")
+    return min(MAX_VIDEO_BYTES, remaining)
+
+
+def download(item: dict, destination: Path, max_bytes: int = MAX_VIDEO_BYTES) -> Path:
     ident = safe_id(item.get("id"))
     if not ident:
         raise RuntimeError("catalog item has an unsafe id")
@@ -356,8 +373,13 @@ def download(item: dict, destination: Path) -> Path:
     request = urllib.request.Request(item["url"], headers={"User-Agent": "omarchy-aerials/0.4"})
     try:
         with open_url(request, timeout=120) as source, partial.open("wb") as output:
-            copy_limited(source, output, MAX_VIDEO_BYTES)
+            copy_limited(source, output, max_bytes)
         partial.replace(target)
+    except RuntimeError as error:
+        partial.unlink(missing_ok=True)
+        if max_bytes < MAX_VIDEO_BYTES and "allowed limit" in str(error):
+            raise CacheLimitReached("Storage cap reached.") from error
+        raise
     except Exception:
         partial.unlink(missing_ok=True)
         raise

@@ -148,6 +148,35 @@ class CatalogTests(unittest.TestCase):
             archive.addfile(info, io.BytesIO(payload))
         self.assertEqual(entries_from_tar(buf.getvalue())[0]["id"], "ok")
 
+    def test_cache_download_limit_never_exceeds_cap(self):
+        import tempfile
+        from pathlib import Path
+        from omarchy_aerials.catalog import CacheLimitReached, cache_download_limit
+
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            directory.joinpath("one.mov").write_bytes(b"x" * 700)
+            self.assertEqual(cache_download_limit(directory, 1000 / 1024**3), 300)
+            directory.joinpath("two.mov").write_bytes(b"x" * 300)
+            with self.assertRaises(CacheLimitReached):
+                cache_download_limit(directory, 1000 / 1024**3)
+
+    def test_capped_download_removes_partial_file(self):
+        import io
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from omarchy_aerials.catalog import CacheLimitReached, download
+
+        item = {"id": "safe-id", "url": "https://sylvan.apple.com/video.mov"}
+        response = io.BytesIO(b"x" * 11)
+        with tempfile.TemporaryDirectory() as folder, \
+                patch("omarchy_aerials.catalog.check_url"), \
+                patch("omarchy_aerials.catalog.open_url", return_value=response):
+            with self.assertRaises(CacheLimitReached):
+                download(item, Path(folder), max_bytes=10)
+            self.assertEqual(list(Path(folder).iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

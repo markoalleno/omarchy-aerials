@@ -4,9 +4,9 @@ import signal
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
-from omarchy_aerials.player import signal_player, update_covered
+from omarchy_aerials.player import signal_player, stop, update_covered
 
 
 class PlayerTests(unittest.TestCase):
@@ -43,6 +43,19 @@ class PlayerTests(unittest.TestCase):
         with patch("omarchy_aerials.player.process_fingerprint", return_value={"pid": 42, "comm": "mpvpaper", "starttime": "10"}), patch("os.kill") as kill:
             self.assertFalse(signal_player({"pid": 42, "comm": "mpvpaper", "starttime": ""}, signal.SIGTERM))
             kill.assert_not_called()
+
+    def test_stop_continues_paused_player_before_terminating(self):
+        record = {"pid": 42, "comm": "mpvpaper", "starttime": "10", "paused": True}
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            state.joinpath("players.json").write_text(json.dumps({"players": [record]}))
+            with patch("omarchy_aerials.player.signal_player", return_value=True) as send:
+                stop(state)
+            self.assertEqual(send.call_args_list, [
+                call(record, signal.SIGCONT),
+                call(record, signal.SIGTERM),
+            ])
+            self.assertFalse(state.joinpath("players.json").exists())
 
 
 if __name__ == "__main__":

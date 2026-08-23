@@ -73,6 +73,8 @@ def stop(state: Path) -> None:
     saved = json.loads(pidfile.read_text())
     records = saved if isinstance(saved, list) else saved.get("players", [])
     for record in records:
+        if isinstance(record, dict) and record.get("paused"):
+            signal_player(record, signal.SIGCONT)
         signal_player(record, signal.SIGTERM)
     pidfile.unlink(missing_ok=True)
 

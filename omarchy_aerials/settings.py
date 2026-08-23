@@ -318,9 +318,11 @@ class SettingsWindow:
             try:
                 for index, item in enumerate(pending, 1):
                     self.GLib.idle_add(self.status.set_text, f'[{index}/{len(pending)}] {item["label"]}')
-                    catalog.download(item, directory)
-                    if cap and sum(file.stat().st_size for file in directory.glob("*.mov")) >= cap * 1024**3:
-                        self.GLib.idle_add(self.status.set_text, "Storage cap reached.")
+                    try:
+                        limit = catalog.cache_download_limit(directory, cap)
+                        catalog.download(item, directory, max_bytes=limit)
+                    except catalog.CacheLimitReached as error:
+                        self.GLib.idle_add(self.status.set_text, str(error))
                         break
                 else:
                     self.GLib.idle_add(self.status.set_text, f"Cached {len(control.videos())} aerials.")
