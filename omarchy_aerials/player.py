@@ -33,19 +33,18 @@ def process_fingerprint(pid: int) -> dict | None:
 
 
 def is_player_process(pid: int, fingerprint: dict | None = None) -> bool:
+    if not isinstance(fingerprint, dict):
+        return False
+    starttime = str(fingerprint.get("starttime") or "")
+    recorded_comm = fingerprint.get("comm")
+    if not starttime or recorded_comm not in PLAYER_COMMS:
+        return False
     current = process_fingerprint(pid)
     if current is None or current["comm"] not in PLAYER_COMMS:
         return False
-    if not fingerprint:
-        return True
     if int(fingerprint.get("pid", pid)) != int(pid):
         return False
-    if str(fingerprint.get("starttime", "")) != current["starttime"]:
-        return False
-    recorded_comm = fingerprint.get("comm")
-    if recorded_comm and recorded_comm not in PLAYER_COMMS:
-        return False
-    return True
+    return current["starttime"] == starttime
 
 
 def _player_pid(record) -> int | None:
@@ -88,7 +87,10 @@ def play(videos: list[Path], state: Path, hwdec: str, per_monitor: bool) -> list
         video = videos[index % len(videos)]
         args = ["mpvpaper", "-o", f"no-audio loop-file=inf hwdec={hwdec} panscan=1.0", screen, str(video)]
         process = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        fingerprint = process_fingerprint(process.pid) or {"pid": process.pid, "comm": "mpvpaper", "starttime": ""}
+        fingerprint = process_fingerprint(process.pid)
+        if not fingerprint or not fingerprint.get("starttime"):
+            process.kill()
+            raise RuntimeError("mpvpaper started without a verifiable process fingerprint")
         records.append({
             "pid": process.pid,
             "monitor": screen,

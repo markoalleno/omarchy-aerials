@@ -33,6 +33,7 @@ CATEGORIES = {
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 ALLOWED_SUFFIXES = {".mov", ".mp4", ".m4v"}
 MAX_CATALOG_BYTES = 32 * 1024 * 1024
+MAX_ENTRIES_BYTES = 8 * 1024 * 1024
 MAX_VIDEO_BYTES = 4 * 1024 * 1024 * 1024
 MAX_LABEL = 200
 
@@ -138,7 +139,8 @@ def open_url(request: urllib.request.Request, timeout: int = 60):
 
 
 def read_limited(response, max_bytes: int) -> bytes:
-    length = response.headers.get("Content-Length")
+    headers = getattr(response, "headers", None)
+    length = headers.get("Content-Length") if headers is not None else None
     if length is not None:
         try:
             if int(length) > max_bytes:
@@ -159,7 +161,8 @@ def read_limited(response, max_bytes: int) -> bytes:
 
 
 def copy_limited(response, output, max_bytes: int) -> int:
-    length = response.headers.get("Content-Length")
+    headers = getattr(response, "headers", None)
+    length = headers.get("Content-Length") if headers is not None else None
     if length is not None:
         try:
             if int(length) > max_bytes:
@@ -178,6 +181,39 @@ def copy_limited(response, output, max_bytes: int) -> int:
     return total
 
 
+def catalog_entry_member(member: tarfile.TarInfo) -> bool:
+    path = Path(member.name)
+    if path.name != "entries.json":
+        return False
+    if member.issym() or member.islnk() or path.is_absolute() or ".." in path.parts:
+        raise RuntimeError("catalog archive member is unsafe")
+    if not member.isreg():
+        return False
+    if member.size < 2 or member.size > MAX_ENTRIES_BYTES:
+        raise RuntimeError("catalog entries.json is an unsafe size")
+    return True
+
+
+def entries_from_tar(payload: bytes) -> list[dict]:
+    with tarfile.open(fileobj=io.BytesIO(payload)) as archive:
+        member = next((item for item in archive.getmembers() if catalog_entry_member(item)), None)
+        if member is None:
+            raise RuntimeError("Apple catalog did not contain entries.json")
+        handle = archive.extractfile(member)
+        if handle is None:
+            raise RuntimeError("Apple catalog did not contain entries.json")
+        data = json.loads(read_limited(handle, MAX_ENTRIES_BYTES))
+    if isinstance(data, dict):
+        assets = data.get("assets", [])
+    elif isinstance(data, list):
+        assets = data
+    else:
+        raise RuntimeError("Apple catalog entries.json is not an object")
+    if not isinstance(assets, list):
+        raise RuntimeError("Apple catalog assets list is invalid")
+    return assets
+
+
 def refresh(cache: Path, source: str) -> list[dict]:
     url = SOURCES.get(source) or ""
     if not url:
@@ -185,13 +221,7 @@ def refresh(cache: Path, source: str) -> list[dict]:
     request = urllib.request.Request(url, headers={"User-Agent": "omarchy-aerials/0.4"})
     with open_url(request, timeout=60) as response:
         payload = read_limited(response, MAX_CATALOG_BYTES)
-    with tarfile.open(fileobj=io.BytesIO(payload)) as archive:
-        member = next(m for m in archive.getmembers() if Path(m.name).name == "entries.json" and not Path(m.name).is_absolute())
-        handle = archive.extractfile(member)
-        if handle is None:
-            raise RuntimeError("Apple catalog did not contain entries.json")
-        data = json.load(handle)
-    assets = data.get("assets", data if isinstance(data, list) else [])
+    assets = entries_from_tar(payload)
     cache.mkdir(parents=True, exist_ok=True)
     contained_file(cache, "catalog.json").write_text(json.dumps(assets, separators=(",", ":")))
     return assets

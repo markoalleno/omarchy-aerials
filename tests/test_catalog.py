@@ -102,6 +102,52 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             check_url("https://user:pass@sylvan.apple.com/a.mov")
 
+    def test_catalog_entry_member_rejects_unsafe_tar_files(self):
+        import tarfile
+        from omarchy_aerials.catalog import MAX_ENTRIES_BYTES, catalog_entry_member
+
+        good = tarfile.TarInfo("entries.json")
+        good.size = 100
+        good.type = tarfile.REGTYPE
+        self.assertTrue(catalog_entry_member(good))
+
+        other = tarfile.TarInfo("other.json")
+        other.size = 100
+        other.type = tarfile.REGTYPE
+        self.assertFalse(catalog_entry_member(other))
+
+        link = tarfile.TarInfo("entries.json")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "/etc/passwd"
+        with self.assertRaises(RuntimeError):
+            catalog_entry_member(link)
+
+        huge = tarfile.TarInfo("entries.json")
+        huge.size = MAX_ENTRIES_BYTES + 1
+        huge.type = tarfile.REGTYPE
+        with self.assertRaises(RuntimeError):
+            catalog_entry_member(huge)
+
+        nested = tarfile.TarInfo("../entries.json")
+        nested.size = 100
+        nested.type = tarfile.REGTYPE
+        with self.assertRaises(RuntimeError):
+            catalog_entry_member(nested)
+
+    def test_entries_from_tar_reads_capped_json(self):
+        import io
+        import json
+        import tarfile
+        from omarchy_aerials.catalog import entries_from_tar
+
+        payload = json.dumps({"assets": [{"id": "ok"}]}).encode()
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as archive:
+            info = tarfile.TarInfo("entries.json")
+            info.size = len(payload)
+            archive.addfile(info, io.BytesIO(payload))
+        self.assertEqual(entries_from_tar(buf.getvalue())[0]["id"], "ok")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.markoalleno.aerials",
   "name": "Omarchy Aerials",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "author": "Mark Allen",
   "license": "MIT",
   "description": "Apple TV-style 4K aerials as live Hyprland wallpaper, with a bar control and settings panel.",

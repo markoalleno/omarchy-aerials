@@ -36,6 +36,14 @@ class PlayerTests(unittest.TestCase):
             self.assertTrue(signal_player(record, signal.SIGTERM))
             kill.assert_called_once_with(42, signal.SIGTERM)
 
+    def test_legacy_integer_pid_records_are_not_signaled(self):
+        with patch("omarchy_aerials.player.process_fingerprint", return_value={"pid": 42, "comm": "mpvpaper", "starttime": "10"}), patch("os.kill") as kill:
+            self.assertFalse(signal_player(42, signal.SIGTERM))
+            kill.assert_not_called()
+        with patch("omarchy_aerials.player.process_fingerprint", return_value={"pid": 42, "comm": "mpvpaper", "starttime": "10"}), patch("os.kill") as kill:
+            self.assertFalse(signal_player({"pid": 42, "comm": "mpvpaper", "starttime": ""}, signal.SIGTERM))
+            kill.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
