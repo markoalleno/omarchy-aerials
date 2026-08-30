@@ -4,13 +4,26 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MODE="${1:-}"
 
+find_gi_python() {
+  local c
+  for c in python3 /usr/bin/python3 python3.14 python3.13 python3.12 python3.11; do
+    command -v "$c" >/dev/null 2>&1 || continue
+    "$c" -c 'import gi' 2>/dev/null || continue
+    echo "$c"
+    return 0
+  done
+  echo "python3"
+}
+
 install_cli() {
   local bin_home="${HOME}/.local/bin"
+  local python_bin
   mkdir -p "${bin_home}"
+  python_bin="$(find_gi_python)"
   cat > "${bin_home}/omarchy-aerials" <<EOF
 #!/usr/bin/env bash
 export PYTHONPATH="${ROOT}\${PYTHONPATH:+:\$PYTHONPATH}"
-exec python3 -m omarchy_aerials "\$@"
+exec ${python_bin} -m omarchy_aerials "\$@"
 EOF
   chmod +x "${bin_home}/omarchy-aerials"
 }
