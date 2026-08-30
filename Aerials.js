@@ -19,7 +19,7 @@ function displayText(value, fallback) {
 }
 
 function command(pluginDir, args) {
-  var cmd = ["env", "PYTHONPATH=" + pluginDir, "python3", "-m", "omarchy_aerials"]
+  var cmd = ["omarchy-aerials"]
   for (var i = 0; i < args.length; i++)
     cmd.push(String(args[i]))
   return cmd
