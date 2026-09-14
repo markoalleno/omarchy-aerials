@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import os
-import ast
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
 
 DEFAULTS = {
     "quality": "4k-sdr",
@@ -30,17 +34,11 @@ def load() -> dict:
     cfg = DEFAULTS.copy()
     file = paths()["config"] / "config.toml"
     if file.exists():
-        for raw in file.read_text().splitlines():
-            row = raw.split("#", 1)[0].strip()
-            if not row or "=" not in row:
-                continue
-            key, raw_value = (part.strip() for part in row.split("=", 1))
+        with open(file, "rb") as f:
+            parsed = tomllib.load(f)
+        for key, value in parsed.items():
             if key not in DEFAULTS:
                 continue
-            if raw_value.lower() in ("true", "false"):
-                value = raw_value.lower() == "true"
-            else:
-                value = ast.literal_eval(raw_value)
             if key == "wanted":
                 if isinstance(value, str):
                     value = [value] if value else []
