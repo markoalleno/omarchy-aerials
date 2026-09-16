@@ -32,9 +32,7 @@ def process_fingerprint(pid: int) -> dict | None:
     return {"pid": int(pid), "comm": comm, "starttime": fields[19]}
 
 
-def is_player_process(pid: int, fingerprint: dict | None = None) -> bool:
-    if not isinstance(fingerprint, dict):
-        return False
+def is_player_process(pid: int, fingerprint: dict) -> bool:
     starttime = str(fingerprint.get("starttime") or "")
     recorded_comm = fingerprint.get("comm")
     if not starttime or recorded_comm not in PLAYER_COMMS:
@@ -42,22 +40,21 @@ def is_player_process(pid: int, fingerprint: dict | None = None) -> bool:
     current = process_fingerprint(pid)
     if current is None or current["comm"] not in PLAYER_COMMS:
         return False
-    if int(fingerprint.get("pid", pid)) != int(pid):
+    if fingerprint.get("pid", pid) != pid:
         return False
     return current["starttime"] == starttime
 
 
-def _player_pid(record) -> int | None:
+def _player_pid(record: dict) -> int | None:
     try:
-        return int(record if isinstance(record, int) else record["pid"])
+        return int(record["pid"])
     except (TypeError, ValueError, KeyError):
         return None
 
 
-def signal_player(record, action: int) -> bool:
+def signal_player(record: dict, action: int) -> bool:
     pid = _player_pid(record)
-    fingerprint = record if isinstance(record, dict) else None
-    if pid is None or not is_player_process(pid, fingerprint):
+    if pid is None or not is_player_process(pid, record):
         return False
     try:
         os.kill(pid, action)
