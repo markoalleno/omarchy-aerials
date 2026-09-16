@@ -1,6 +1,6 @@
 import unittest
 
-from omarchy_aerials.catalog import choose_url, downloadable, films, plan_sync, select
+from omarchy_aerials.catalog import choose_url, films, plan_sync, select
 
 
 class CatalogTests(unittest.TestCase):
@@ -15,13 +15,6 @@ class CatalogTests(unittest.TestCase):
     def test_hdr_preference_and_fallback(self):
         self.assertEqual(choose_url({"url-4K-HDR": "hdr.mov", "url-4K-SDR": "sdr.mov"}, "4k-hdr"), "hdr.mov")
         self.assertEqual(choose_url({"url-1080-SDR": "hd.mov"}, "4k-sdr"), "hd.mov")
-
-    def test_downloadable_normalizes_assets(self):
-        result = downloadable([{"id": "one", "accessibilityLabel": "Earth", "url-4K-SDR": "one.mov"}], "4k-sdr")
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]["id"], "one")
-        self.assertEqual(result[0]["name"], "Earth")
-        self.assertEqual(result[0]["url"], "one.mov")
 
     def test_films_disambiguates_duplicate_names(self):
         assets = [

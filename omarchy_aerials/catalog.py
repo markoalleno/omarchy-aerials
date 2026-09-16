@@ -291,12 +291,6 @@ def films(assets: list[dict], quality: str) -> list[dict]:
     return result
 
 
-def downloadable(assets: list[dict], quality: str) -> list[dict]:
-    result = films(assets, quality)
-    random.shuffle(result)
-    return result
-
-
 def select(items: list[dict], names: list[str] | None = None, ids: list[str] | None = None) -> list[dict]:
     chosen: list[dict] = []
     seen: set[str] = set()
